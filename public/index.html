@@ -132,6 +132,24 @@
     100% { opacity:0; transform:translateX(-50%) translateY(-6px) scale(.96); }
   }
 
+  #eventBanner {
+    position:absolute; top:38px; left:50%; transform:translateX(-50%) translateY(-8px);
+    padding:10px 22px; border-radius:16px; text-align:center;
+    background:rgba(10,14,23,0.9); border:1px solid rgba(248,113,113,0.55);
+    box-shadow:0 0 26px rgba(248,113,113,0.25);
+    opacity:0; pointer-events:none; z-index:4;
+  }
+  #eventBannerTitle { font-size:15px; font-weight:900; letter-spacing:.5px; color:var(--danger); }
+  #eventBannerSub { font-size:11px; color:var(--muted); margin-top:2px; }
+  #eventBanner.show { animation:eventPop 2.6s ease forwards; }
+  @keyframes eventPop {
+    0% { opacity:0; transform:translateX(-50%) translateY(-10px) scale(.92); }
+    10% { opacity:1; transform:translateX(-50%) translateY(0) scale(1.03); }
+    18% { transform:translateX(-50%) translateY(0) scale(1); }
+    82% { opacity:1; }
+    100% { opacity:0; transform:translateX(-50%) translateY(-8px) scale(.97); }
+  }
+
   #hint { font-size:11px; color:var(--muted); padding:6px 0 2px; flex-shrink:0; letter-spacing:.3px; transition:opacity .2s; }
 
   /* ---------- controls ---------- */
@@ -283,6 +301,10 @@
       <canvas id="board"></canvas>
       <div id="comboBadge">COMBO ×<span id="comboVal">0</span></div>
       <div id="levelToast"><span id="levelToastVal">🏪 WARUNG</span></div>
+      <div id="eventBanner">
+        <div id="eventBannerTitle">🚨 PAK RT DATANG!</div>
+        <div id="eventBannerSub">Dek, jangan makan sembarangan.</div>
+      </div>
     </div>
   </div>
 
@@ -388,6 +410,9 @@ let headTrail = [];
 let ambientDots = [];
 let wasNewBest = false;
 
+// kampung chaos events (solo only)
+let activeEvent, nextEventAt, pakRT, chickens, shownMilestones;
+
 // versus-mode state
 let snakeA, snakeB, prevSnakeA, prevSnakeB, dirA, nextDirA, dirB, nextDirB;
 let scoreA, scoreB, headTrailA, headTrailB, growthPendingA, growthPendingB;
@@ -449,6 +474,23 @@ const CLOSING_LINES = [
   'Warga masih nunggu kamu balik.'
 ];
 
+// ---------- kampung chaos ----------
+const PAK_RT_LINES = [
+  'Dek, jangan makan sembarangan.',
+  'Iuran dulu, baru lanjut.',
+  'Kamu warga sini?',
+  'Kok makin panjang?',
+  'Ada surat dari RT.'
+];
+const EVENT_TYPES = ['pakrt', 'pakrt', 'ayam', 'matilampu'];
+const SCORE_REACTIONS = [
+  { at: 100, text: 'Lumayan.' },
+  { at: 500, text: 'Mulai serius nih.' },
+  { at: 1000, text: 'Warga mulai kenal.' },
+  { at: 5000, text: 'Kerjaan kapan?' },
+  { at: 10000, text: 'RT bangga.' }
+];
+
 // ---------- elements ----------
 const scoreEl = document.getElementById('scoreVal');
 const bestEl = document.getElementById('bestVal');
@@ -484,6 +526,9 @@ const versusWinnerText = document.getElementById('versusWinnerText');
 const finalScoreAEl = document.getElementById('finalScoreA');
 const finalScoreBEl = document.getElementById('finalScoreB');
 const hintEl = document.getElementById('hint');
+const eventBanner = document.getElementById('eventBanner');
+const eventBannerTitle = document.getElementById('eventBannerTitle');
+const eventBannerSub = document.getElementById('eventBannerSub');
 
 nameInput.value = localStorage.getItem('ularKampungName') || '';
 
@@ -516,7 +561,9 @@ const sfx = {
   combo: () => beep(880, 0.07, 'square', 0.03),
   levelup: () => { beep(523, 0.1, 'sine', 0.05); beep(784, 0.16, 'sine', 0.05, 0.09); },
   gameover: () => { beep(392, 0.14, 'sawtooth', 0.045); beep(261, 0.22, 'sawtooth', 0.045, 0.12); },
-  newbest: () => { [523, 659, 784, 1046].forEach((f, i) => beep(f, 0.14, 'sine', 0.05, i * 0.09)); }
+  newbest: () => { [523, 659, 784, 1046].forEach((f, i) => beep(f, 0.14, 'sine', 0.05, i * 0.09)); },
+  pakrt: () => { beep(220, 0.12, 'square', 0.05); beep(174, 0.16, 'square', 0.05, 0.13); beep(220, 0.12, 'square', 0.05, 0.26); },
+  event: () => { beep(659, 0.08, 'sine', 0.04); beep(880, 0.1, 'sine', 0.04, 0.08); }
 };
 muteBtns.forEach(btn => btn.addEventListener('click', () => {
   audioEnabled = !audioEnabled;
@@ -606,8 +653,91 @@ function burst(px, py, color, n) {
     });
   }
 }
-function addPopup(px, py, text, color) {
-  popups.push({ x: px, y: py, text, color, life: 1, maxLife: 0.85 });
+function addPopup(px, py, text, color, maxLife) {
+  popups.push({ x: px, y: py, text, color, life: 1, maxLife: maxLife || 0.85 });
+}
+
+// ---------- kampung chaos events ----------
+function showBanner(title, sub) {
+  eventBannerTitle.textContent = title;
+  eventBannerSub.textContent = sub || '';
+  eventBanner.classList.remove('show'); void eventBanner.offsetWidth; eventBanner.classList.add('show');
+}
+function showScoreReaction(text) {
+  addPopup((tileCount / 2) * cellPx, cellPx * 1.6, text, '#eef2ff', 1.5);
+}
+function scheduleNextEvent(now) {
+  nextEventAt = now + 14000 + Math.random() * 10000;
+}
+function startRandomEvent(now) {
+  const type = EVENT_TYPES[Math.floor(Math.random() * EVENT_TYPES.length)];
+  if (type === 'pakrt') startPakRT(now);
+  else if (type === 'ayam') startAyam(now);
+  else startMatiLampu(now);
+}
+function startPakRT(now) {
+  const edge = Math.floor(Math.random() * 4);
+  let px, py;
+  if (edge === 0) { px = 0; py = Math.floor(Math.random() * tileCount); }
+  else if (edge === 1) { px = tileCount - 1; py = Math.floor(Math.random() * tileCount); }
+  else if (edge === 2) { px = Math.floor(Math.random() * tileCount); py = 0; }
+  else { px = Math.floor(Math.random() * tileCount); py = tileCount - 1; }
+  pakRT = { x: px, y: py };
+  activeEvent = { type: 'pakrt', endsAt: now + 6500 };
+  showBanner('🚨 PAK RT DATANG!', PAK_RT_LINES[Math.floor(Math.random() * PAK_RT_LINES.length)]);
+  sfx.pakrt();
+}
+function startAyam(now) {
+  chickens = [];
+  for (let i = 0; i < 3; i++) {
+    const pos = randomEmptyCell(chickens);
+    chickens.push({ x: pos.x, y: pos.y });
+  }
+  activeEvent = { type: 'ayam', endsAt: now + 5000 };
+  showBanner('🐔 AYAM LEPAS!', 'Warga kejar-kejaran sama ayam.');
+  sfx.event();
+}
+function startMatiLampu(now) {
+  activeEvent = { type: 'matilampu', endsAt: now + 5000 };
+  showBanner('🌙 MATI LAMPU!', 'Cari jalan pelan-pelan...');
+  sfx.event();
+}
+function endEvent() {
+  if (!activeEvent) return;
+  if (activeEvent.type === 'pakrt') {
+    pakRT = null;
+    showBanner('Aman. Pak RT pergi.', '');
+  } else if (activeEvent.type === 'ayam') {
+    chickens = [];
+  }
+  activeEvent = null;
+  scheduleNextEvent(performance.now());
+}
+function updateChaos(now) {
+  if (mode !== 'solo') return;
+  if (!activeEvent) {
+    if (now >= nextEventAt) startRandomEvent(now);
+    return;
+  }
+  if (now >= activeEvent.endsAt) { endEvent(); return; }
+  if (activeEvent.type === 'pakrt' && pakRT) {
+    // chase whichever gap (x or y) is currently bigger — keeps closing distance
+    // even when the player keeps turning, instead of fully finishing one axis first
+    const dx = snake[0].x - pakRT.x;
+    const dy = snake[0].y - pakRT.y;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      if (dx !== 0) pakRT.x += dx > 0 ? 1 : -1;
+    } else {
+      if (dy !== 0) pakRT.y += dy > 0 ? 1 : -1;
+    }
+  } else if (activeEvent.type === 'ayam') {
+    chickens.forEach(c => {
+      const dx = Math.floor(Math.random() * 3) - 1;
+      const dy = dx === 0 ? (Math.random() < 0.5 ? -1 : 1) : 0;
+      c.x = Math.max(0, Math.min(tileCount - 1, c.x + dx));
+      c.y = Math.max(0, Math.min(tileCount - 1, c.y + dy));
+    });
+  }
 }
 
 // ---------- mode switch ----------
@@ -642,6 +772,11 @@ function init() {
   headTrail = [];
   obstacles = [];
   growthPending = 0;
+  activeEvent = null;
+  pakRT = null;
+  chickens = [];
+  shownMilestones = [];
+  scheduleNextEvent(performance.now());
   food = spawnFood();
   pauseBtn.textContent = '⏸';
   scoreEl.textContent = '0';
@@ -717,11 +852,16 @@ function tick() {
 }
 
 function update() {
+  const now = performance.now();
+  const prevHead = { x: snake[0].x, y: snake[0].y };
+  const pakRTPrev = pakRT ? { x: pakRT.x, y: pakRT.y } : null;
+  updateChaos(now);
+
   dir = nextDir;
   prevSnake = snake.map(s => ({ ...s }));
   const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
 
-  // walls wrap around instead of killing — only self-collision and obstacles are lethal
+  // walls wrap around instead of killing — only self-collision, obstacles and Pak RT are lethal
   let wrapped = false;
   if (head.x < 0) { head.x = tileCount - 1; wrapped = true; }
   else if (head.x >= tileCount) { head.x = 0; wrapped = true; }
@@ -731,6 +871,12 @@ function update() {
   if (snake.some(s => s.x === head.x && s.y === head.y)) return endGame('KALAH SAMA DIRI SENDIRI 💀');
   const hitObstacle = obstacles.find(o => o.x === head.x && o.y === head.y);
   if (hitObstacle) return endGame(hitObstacle.type.deathMsg);
+  if (pakRT) {
+    const directHit = pakRT.x === head.x && pakRT.y === head.y;
+    // also catch the case where Pak RT and the snake swap places in the same tick (crossing paths)
+    const sweptHit = pakRTPrev && pakRT.x === prevHead.x && pakRT.y === prevHead.y && head.x === pakRTPrev.x && head.y === pakRTPrev.y;
+    if (directHit || sweptHit) return endGame('KENA TEGUR RT.');
+  }
 
   if (wrapped) {
     // keep interpolation to a single short hop instead of sliding across the whole board
@@ -760,6 +906,9 @@ function eatFood(head) {
   foodEaten++;
   growthPending += def.growth - 1;
   scoreEl.textContent = score.toLocaleString('en-US');
+
+  const milestone = SCORE_REACTIONS.find(m => score >= m.at && !shownMilestones.includes(m.at));
+  if (milestone) { shownMilestones.push(milestone.at); showScoreReaction(milestone.text); }
 
   const px = (head.x + 0.5) * cellPx, py = (head.y + 0.5) * cellPx;
   burst(px, py, def.rare ? '#fca5f1' : '#fbbf24', def.rare ? 20 : 12);
@@ -1130,6 +1279,36 @@ function drawPopups(dt) {
   ctx.globalAlpha = 1;
 }
 
+function drawPakRT() {
+  if (!pakRT) return;
+  const x = pakRT.x * cellPx, y = pakRT.y * cellPx;
+  ctx.shadowColor = 'rgba(248,113,113,0.8)';
+  ctx.shadowBlur = 14;
+  ctx.font = `${Math.round(cellPx * 0.85)}px -apple-system, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('👨', x + cellPx / 2, y + cellPx / 2 + 1);
+  ctx.shadowBlur = 0;
+}
+function drawChickens() {
+  chickens.forEach(c => {
+    const x = c.x * cellPx, y = c.y * cellPx;
+    ctx.font = `${Math.round(cellPx * 0.7)}px -apple-system, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🐔', x + cellPx / 2, y + cellPx / 2 + 1);
+  });
+}
+function drawMatiLampu() {
+  if (!activeEvent || activeEvent.type !== 'matilampu') return;
+  const hx = (snake[0].x + 0.5) * cellPx, hy = (snake[0].y + 0.5) * cellPx;
+  const grad = ctx.createRadialGradient(hx, hy, cellPx * 1.5, hx, hy, cellPx * 6);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.88)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
 function drawAmbient(now) {
   ctx.fillStyle = '#0a0e17';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -1170,10 +1349,13 @@ function frame(now) {
     } else {
       drawObstacles();
       drawSnake(t);
+      drawChickens();
+      drawPakRT();
       if (combo > 0 && now - lastEatAt > COMBO_WINDOW) combo = 0;
     }
     drawParticles(dt);
     drawPopups(dt);
+    if (mode !== 'versus') drawMatiLampu();
   } else {
     drawAmbient(now);
   }
