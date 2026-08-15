@@ -302,7 +302,7 @@
       <div id="comboBadge">COMBO ×<span id="comboVal">0</span></div>
       <div id="levelToast"><span id="levelToastVal">🏪 WARUNG</span></div>
       <div id="eventBanner">
-        <div id="eventBannerTitle">🚨 PAK RT DATANG!</div>
+        <div id="eventBannerTitle">🚨 PAK PAJAK DATANG!</div>
         <div id="eventBannerSub">Dek, jangan makan sembarangan.</div>
       </div>
     </div>
@@ -556,11 +556,11 @@ const CLOSING_LINES = [
 
 // ---------- kampung chaos ----------
 const PAK_RT_LINES = [
-  'Dek, jangan makan sembarangan.',
-  'Iuran dulu, baru lanjut.',
-  'Kamu warga sini?',
-  'Kok makin panjang?',
-  'Ada surat dari RT.'
+  'Sudah lapor SPT belum?',
+  'NPWP kamu aktif nggak?',
+  'Ini penghasilan dari mana?',
+  'Kok makin gendut, sultan ya?',
+  'Ada surat dari kantor pajak.'
 ];
 const EVENT_TYPES = ['pakrt', 'pakrt', 'ayam', 'matilampu'];
 const SCORE_REACTIONS = [
@@ -764,7 +764,7 @@ function startPakRT(now) {
   else { px = Math.floor(Math.random() * tileCount); py = tileCount - 1; }
   pakRT = { x: px, y: py };
   activeEvent = { type: 'pakrt', endsAt: now + 6500 };
-  showBanner('🚨 PAK RT DATANG!', PAK_RT_LINES[Math.floor(Math.random() * PAK_RT_LINES.length)]);
+  showBanner('🚨 PAK PAJAK DATANG!', PAK_RT_LINES[Math.floor(Math.random() * PAK_RT_LINES.length)]);
   sfx.pakrt();
 }
 function startAyam(now) {
@@ -786,7 +786,7 @@ function endEvent() {
   if (!activeEvent) return;
   if (activeEvent.type === 'pakrt') {
     pakRT = null;
-    showBanner('Aman. Pak RT pergi.', '');
+    showBanner('Aman. Pak Pajak pergi.', '');
   } else if (activeEvent.type === 'ayam') {
     chickens = [];
   }
@@ -955,7 +955,7 @@ function update() {
     const directHit = pakRT.x === head.x && pakRT.y === head.y;
     // also catch the case where Pak RT and the snake swap places in the same tick (crossing paths)
     const sweptHit = pakRTPrev && pakRT.x === prevHead.x && pakRT.y === prevHead.y && head.x === pakRTPrev.x && head.y === pakRTPrev.y;
-    if (directHit || sweptHit) return endGame('KENA TEGUR RT.');
+    if (directHit || sweptHit) return endGame('KENA GEREBEK PAJAK.');
   }
 
   if (wrapped) {
