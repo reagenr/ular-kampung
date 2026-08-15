@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ular Kampung — Dashboard Game Master</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; font-family:'Segoe UI', sans-serif; }
+  body { background:#0a0a12; color:#eef2ff; min-height:100vh; padding:20px; }
+  h1 { font-size:22px; background:linear-gradient(90deg,#a78bfa,#22d3ee); -webkit-background-clip:text; background-clip:text; color:transparent; margin-bottom:4px; }
+  .sub { color:#64748b; font-size:13px; margin-bottom:20px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:16px; margin-bottom:20px; }
+  .card { background:#12121e; border:1px solid #2d2d44; border-radius:12px; padding:16px; }
+  .card h2 { font-size:15px; color:#22d3ee; margin-bottom:12px; }
+  .stat { font-size:34px; font-weight:bold; color:#facc15; }
+  .winner-name { font-size:22px; font-weight:bold; color:#f472b6; }
+  .winner-score { color:#94a3b8; font-size:14px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid #2d2d44; }
+  th { color:#a78bfa; font-weight:600; }
+  tr:last-child td { border-bottom:none; }
+  .rank1 { color:#facc15; font-weight:bold; }
+  #keyGate { max-width:360px; margin:80px auto; text-align:center; }
+  #keyGate input { width:100%; padding:12px; margin:12px 0; border-radius:8px; border:2px solid #a78bfa; background:#12121e; color:#eef2ff; font-size:16px; text-align:center; }
+  #keyGate button { padding:12px 28px; border:none; border-radius:8px; background:linear-gradient(90deg,#a78bfa,#22d3ee); color:#0a0a12; font-weight:bold; font-size:15px; }
+  #keyError { color:#f87171; font-size:13px; margin-top:8px; min-height:16px; }
+  #app { display:none; }
+  .refreshInfo { color:#475569; font-size:12px; margin-top:16px; }
+  .empty { color:#475569; font-style:italic; padding:8px 0; }
+</style>
+</head>
+<body>
+
+<div id="keyGate">
+  <h1>🐍 Ular Kampung</h1>
+  <p class="sub">Dashboard Game Master — masukkan kode akses</p>
+  <input id="keyInput" type="password" placeholder="Admin key" />
+  <button id="enterBtn">Masuk</button>
+  <div id="keyError"></div>
+</div>
+
+<div id="app">
+  <h1>🐍 Ular Kampung — Game Master Dashboard</h1>
+  <p class="sub" id="lastUpdated">Memuat data...</p>
+
+  <div class="grid">
+    <div class="card">
+      <h2>👥 Pemain Unik (berdasarkan IP)</h2>
+      <div class="stat" id="uniqueIpCount">0</div>
+    </div>
+    <div class="card">
+      <h2>🏆 Pemenang Saat Ini</h2>
+      <div class="winner-name" id="winnerName">—</div>
+      <div class="winner-score" id="winnerScore"></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>🥇 Top 5 High Score</h2>
+      <table>
+        <thead><tr><th>#</th><th>Nama</th><th>Skor</th></tr></thead>
+        <tbody id="leaderboardBody"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>🌐 Tracker Pengakses (Unique IP)</h2>
+      <table>
+        <thead><tr><th>IP</th><th>Akses</th><th>Terakhir</th></tr></thead>
+        <tbody id="visitsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <p class="refreshInfo">Auto-refresh setiap 5 detik. Papan skor tidak akan pernah reset sendiri — hanya reset kalau Anda klik tombol di bawah.</p>
+  <button id="resetBtn" style="margin-top:10px;padding:10px 20px;border:none;border-radius:8px;background:#3f1d2b;color:#f87171;font-weight:bold;cursor:pointer;">🗑️ Reset Leaderboard</button>
+</div>
+
+<script>
+let adminKey = sessionStorage.getItem('growTailAdminKey') || '';
+const keyGate = document.getElementById('keyGate');
+const app = document.getElementById('app');
+const keyInput = document.getElementById('keyInput');
+const keyError = document.getElementById('keyError');
+
+// allow ?key=xxx in URL for convenience
+const urlKey = new URLSearchParams(location.search).get('key');
+if (urlKey) adminKey = urlKey;
+
+async function tryLoad() {
+  try {
+    const res = await fetch('/api/dashboard?key=' + encodeURIComponent(adminKey));
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      keyError.textContent = data.error || 'Kode akses salah.';
+      keyGate.style.display = 'block';
+      app.style.display = 'none';
+      return;
+    }
+    sessionStorage.setItem('growTailAdminKey', adminKey);
+    keyGate.style.display = 'none';
+    app.style.display = 'block';
+    render(data);
+  } catch {
+    keyError.textContent = 'Tidak bisa terhubung ke server.';
+  }
+}
+
+function render(data) {
+  document.getElementById('uniqueIpCount').textContent = data.uniqueIpCount;
+  document.getElementById('lastUpdated').textContent = 'Terakhir diperbarui: ' + new Date().toLocaleTimeString('id-ID');
+
+  if (data.winner) {
+    document.getElementById('winnerName').textContent = data.winner.name;
+    document.getElementById('winnerScore').textContent = 'Skor: ' + data.winner.score;
+  } else {
+    document.getElementById('winnerName').textContent = 'Belum ada';
+    document.getElementById('winnerScore').textContent = '';
+  }
+
+  const lb = document.getElementById('leaderboardBody');
+  lb.innerHTML = '';
+  if (data.leaderboard.length === 0) {
+    lb.innerHTML = '<tr><td colspan="3" class="empty">Belum ada skor masuk</td></tr>';
+  } else {
+    data.leaderboard.forEach((p, i) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td class="${i===0?'rank1':''}">${i+1}</td><td>${escapeHtml(p.name)}</td><td>${p.score}</td>`;
+      lb.appendChild(tr);
+    });
+  }
+
+  const vb = document.getElementById('visitsBody');
+  vb.innerHTML = '';
+  if (data.visits.length === 0) {
+    vb.innerHTML = '<tr><td colspan="3" class="empty">Belum ada pengakses</td></tr>';
+  } else {
+    data.visits.forEach(v => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${escapeHtml(v.ip)}</td><td>${v.count}</td><td>${new Date(v.lastSeen).toLocaleString('id-ID')}</td>`;
+      vb.appendChild(tr);
+    });
+  }
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+document.getElementById('enterBtn').addEventListener('click', () => {
+  adminKey = keyInput.value.trim();
+  tryLoad();
+});
+keyInput.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('enterBtn').click(); });
+
+document.getElementById('resetBtn').addEventListener('click', async () => {
+  if (!confirm('Yakin reset leaderboard & tracker pengakses? Data yang sudah masuk akan hilang permanen.')) return;
+  try {
+    const res = await fetch('/api/admin/reset?key=' + encodeURIComponent(adminKey), { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      alert(data.error || 'Gagal reset.');
+      return;
+    }
+    tryLoad();
+  } catch {
+    alert('Tidak bisa terhubung ke server.');
+  }
+});
+
+tryLoad();
+setInterval(() => { if (adminKey) tryLoad(); }, 5000);
+</script>
+</body>
+</html>

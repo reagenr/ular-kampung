@@ -1,0 +1,15 @@
+{
+  "name": "ular-kampung",
+  "version": "1.0.0",
+  "description": "Ular Kampung - Indonesian-themed snake web game with server leaderboard, IP tracking, and game master dashboard",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}
